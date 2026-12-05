@@ -1,14 +1,10 @@
 package com.example.apigateway.config;
 
-import java.io.IOException;
-import java.security.interfaces.RSAPublicKey;
 import java.time.Duration;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.Resource;
-import org.springframework.security.converter.RsaKeyConverters;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -25,26 +21,12 @@ public class JwtConfig {
 
     @Bean
     public ReactiveJwtDecoder jwtDecoder(
-            @Value("${gateway.jwt.public-key}") Resource publicKeyResource,
+            @Value("${gateway.jwt.jwk-set-uri}") String jwkSetUri,
             @Value("${gateway.jwt.issuer}") String issuer,
             @Value("${gateway.jwt.audience}") String audience
-    ) throws IOException {
-        RSAPublicKey publicKey;
-
-        try (var input = publicKeyResource.getInputStream()) {
-            publicKey = RsaKeyConverters.x509().convert(input);
-        }
-
-        if (publicKey == null || publicKey.getModulus().bitLength() < 2048) {
-            throw new IllegalStateException(
-                    "An RSA public key of at least 2048 bits is required"
-            );
-        }
-
-        NimbusReactiveJwtDecoder decoder =
-                NimbusReactiveJwtDecoder.withPublicKey(publicKey)
-                        .signatureAlgorithm(SignatureAlgorithm.RS256)
-                        .build();
+    ) {
+        NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwkSetUri)
+                .jwsAlgorithm(SignatureAlgorithm.RS256).build();
 
         OAuth2TokenValidator<Jwt> claimsValidator =
                 jwt -> validateClaims(jwt, audience);

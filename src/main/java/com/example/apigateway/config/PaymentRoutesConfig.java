@@ -9,8 +9,8 @@ import org.springframework.context.annotation.*;
 public class PaymentRoutesConfig {
     @Bean
     public RouteLocator paymentRoutes(RouteLocatorBuilder builder,
-            @Value("${PAYMENT_SERVICE_URL:http://localhost:8084}") String paymentUrl) {
+            @Value("${gateway.services.payment-url}") String paymentUrl) {
         return builder.routes().route("payment-service", route -> route
-                .path("/api/v1/payments", "/api/v1/payments/**").uri(paymentUrl)).build();
+                .path("/api/payments", "/api/payments/**").filters(f -> f.removeRequestHeader("X-Registration-Key")).uri(paymentUrl)).build();
     }
 }

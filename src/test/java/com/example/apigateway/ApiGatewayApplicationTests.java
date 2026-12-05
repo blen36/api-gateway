@@ -1,22 +1,24 @@
 package com.example.apigateway;
 
 import com.example.apigateway.config.JwtConfig;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import com.sun.net.httpserver.HttpServer;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.JWKSet;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -32,8 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ApiGatewayApplicationTests {
 
-	@TempDir
-	Path tempDirectory;
+    private HttpServer jwks;
+    private final AtomicReference<String> publicKeys = new AtomicReference<>();
 
 	private KeyPair keyPair;
 	private ReactiveJwtDecoder decoder;
@@ -42,23 +44,35 @@ class ApiGatewayApplicationTests {
 	void setUp() throws Exception {
 		keyPair = generateKeyPair();
 
-		String encodedPublicKey = Base64.getMimeEncoder(64, new byte[]{'\n'})
-				.encodeToString(keyPair.getPublic().getEncoded());
+        publish(keyPair);
+        jwks = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        jwks.createContext("/.well-known/jwks.json", exchange -> {
+            byte[] body = publicKeys.get().getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var output = exchange.getResponseBody()) { output.write(body); }
+        });
+        jwks.start();
+        decoder = new JwtConfig().jwtDecoder(
+                "http://127.0.0.1:" + jwks.getAddress().getPort() + "/.well-known/jwks.json",
+                "authentication-service", "java-advanced-api");
+    }
 
-		Path publicKeyFile = tempDirectory.resolve("public-key.pem");
-		Files.writeString(
-				publicKeyFile,
-				"-----BEGIN PUBLIC KEY-----\n"
-						+ encodedPublicKey
-						+ "\n-----END PUBLIC KEY-----\n"
-		);
+    @AfterEach
+    void stopJwks() { if (jwks != null) jwks.stop(0); }
 
-		decoder = new JwtConfig().jwtDecoder(
-				new FileSystemResource(publicKeyFile),
-				"authentication-service",
-				"java-advanced-api"
-		);
-	}
+    private void publish(KeyPair pair) throws Exception {
+        publicKeys.set(new JWKSet(new RSAKey.Builder((RSAPublicKey) pair.getPublic())
+                .keyIDFromThumbprint().build()).toString());
+    }
+
+    @Test
+    void reloadsJwksWhenAuthRotatesToAnUnknownKeyId() throws Exception {
+        decode(token(keyPair, claims -> {}));
+        KeyPair rotated = generateKeyPair();
+        publish(rotated);
+        assertEquals("10", decode(token(rotated, claims -> {})).getSubject());
+    }
 
 	@Test
 	void acceptsValidAccessToken() {
@@ -145,12 +159,19 @@ class ApiGatewayApplicationTests {
 		).build();
 
 		JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256)
+                .keyId(keyId(signingKeyPair))
 				.type("JWT")
 				.build();
 
 		return encoder.encode(JwtEncoderParameters.from(header, claims.build()))
 				.getTokenValue();
 	}
+
+    private String keyId(KeyPair pair) {
+        try {
+            return new RSAKey.Builder((RSAPublicKey) pair.getPublic()).keyIDFromThumbprint().build().getKeyID();
+        } catch (Exception ex) { throw new IllegalStateException(ex); }
+    }
 
 	private KeyPair generateKeyPair() throws Exception {
 		KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");

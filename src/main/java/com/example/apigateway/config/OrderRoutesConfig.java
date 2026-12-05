@@ -12,16 +12,17 @@ public class OrderRoutesConfig {
     @Bean
     public RouteLocator orderRoutes(
             RouteLocatorBuilder builder,
-            @Value("${ORDER_SERVICE_URL:http://localhost:8083}") String orderUrl
+            @Value("${gateway.services.order-url}") String orderUrl
     ) {
         return builder.routes()
                 .route("order-service", route -> route
                         .path(
-                                "/api/v1/orders",
-                                "/api/v1/orders/**",
-                                "/api/v1/items",
-                                "/api/v1/items/**"
+                                "/api/orders",
+                                "/api/orders/**",
+                                "/api/items",
+                                "/api/items/**"
                         )
+                        .filters(f -> f.removeRequestHeader("X-Registration-Key"))
                         .uri(orderUrl))
                 .build();
     }
