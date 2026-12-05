@@ -3,6 +3,8 @@ package com.example.apigateway.config;
 import java.nio.charset.StandardCharsets;
 
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -23,7 +25,24 @@ import reactor.core.publisher.Mono;
 @Configuration
 public class SecurityConfig {
 
+    // Login, registration and refresh authenticate their request body, not an access token.
     @Bean
+    @Order(1)
+    public SecurityWebFilterChain publicAuthentication(ServerHttpSecurity http) {
+        return http.securityMatcher(ServerWebExchangeMatchers.pathMatchers(HttpMethod.POST,
+                        "/api/auth/login", "/api/auth/register", "/api/auth/refresh"))
+                .csrf(ServerHttpSecurity.CsrfSpec::disable)
+                .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
+                .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
+                .logout(ServerHttpSecurity.LogoutSpec::disable)
+                .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
+                .requestCache(c -> c.requestCache(NoOpServerRequestCache.getInstance()))
+                .authorizeExchange(e -> e.anyExchange().permitAll())
+                .build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityWebFilterChain securityWebFilterChain(
             ServerHttpSecurity http,
             ReactiveJwtDecoder jwtDecoder
@@ -61,24 +80,20 @@ public class SecurityConfig {
                 ))
 
                 .authorizeExchange(exchanges -> exchanges
-                        .pathMatchers(
-                                HttpMethod.POST,
-                                "/api/v1/auth/login",
-                                "/api/v1/auth/register"
-                        ).permitAll()
+                        .pathMatchers("/actuator/health", "/actuator/health/**").permitAll()
 
                         .pathMatchers(
                                 "/internal",
                                 "/internal/**",
-                                "/api/v1/auth/credentials",
-                                "/api/v1/auth/credentials/**"
+                                "/api/auth/credentials",
+                                "/api/auth/credentials/**"
                         ).denyAll()
 
                         .pathMatchers(
-                                "/api/v1/users",
-                                "/api/v1/users/**",
-                                "/api/v1/cards",
-                                "/api/v1/cards/**"
+                                "/api/users",
+                                "/api/users/**",
+                                "/api/cards",
+                                "/api/cards/**"
                         ).authenticated()
 
                         .anyExchange().authenticated()

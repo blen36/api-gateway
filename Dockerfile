@@ -18,6 +18,6 @@ RUN apt-get update \
 COPY --from=build --chown=app:app /build/target/api-gateway-0.0.1-SNAPSHOT.jar /app/app.jar
 
 USER app
-EXPOSE 8082
+EXPOSE 8080
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
